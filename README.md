@@ -141,3 +141,16 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed `
 ```
 
 The executable will be created at `dist\RandomForestTrainer.exe`.
+
+## License
+
+This project is licensed under the [Non-Sale Software License](LICENSE).
+
+The license permits personal, academic, educational, doctoral, research, and
+commercial use. It also permits copying, modification, and use as the basis for
+other programs and software products.
+
+The Software itself, an unmodified copy, or a substantially complete copy may
+not be sold, rented, leased, licensed, sublicensed, or transferred in exchange
+for payment. Commercial services and substantially different derivative
+software products are allowed under the terms of the license.

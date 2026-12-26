@@ -1,0 +1,68 @@
+Non-Sale Software License
+Version 1.0 - December 2026
+
+Copyright (c) 2026 LucasCVAlencar
+
+1. Grant of permission
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation (the "Software"), to use, copy,
+study, modify, and create derivative works from the Software, subject to the
+conditions below.
+
+This permission includes, without limitation:
+
+- personal and private use;
+- academic and educational use, including dissertations, master's theses,
+  doctoral theses, coursework, and teaching materials;
+- scientific and non-scientific research;
+- commercial and professional use, including internal business operations,
+  consulting, services, and integration into other software;
+- creation of new programs, applications, libraries, and software products
+  based on the Software.
+
+2. Attribution and notice
+
+The copyright notice, this license, and the original repository or project
+reference, when reasonably possible, must be retained in copies or substantial
+portions of the Software and in derivative works that include substantial
+portions of the Software.
+
+Academic and research publications using or substantially based on the
+Software should provide a reasonable citation or acknowledgment of the
+Software and its author.
+
+3. No sale of the Software
+
+The Software itself, an unmodified copy, or a substantially complete copy of
+the Software may not be sold, rented, leased, licensed, sublicensed, or
+otherwise transferred in exchange for payment.
+
+This restriction does not prohibit:
+
+- commercial use of the Software without selling the Software itself;
+- charging for unrelated services, support, consulting, hosting, training, or
+  other services that use the Software;
+- creating and commercially distributing a substantially different derivative
+  software product, provided that the Software itself is not sold or offered
+  as a standalone product or paid license;
+- donations or voluntary contributions that are not a condition for receiving
+  the Software.
+
+4. Distribution
+
+Copies and derivative works may be shared free of charge, provided that this
+license and the required notices are included. No person may impose a fee or
+additional restriction that conflicts with Section 3.
+
+5. Disclaimer
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHOR OR COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING FROM,
+OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+This is a custom license and is not an OSI-approved open-source license.
