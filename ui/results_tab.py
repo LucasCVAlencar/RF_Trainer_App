@@ -92,47 +92,46 @@ class ResultsTab(ttk.Frame):
 
         self.fold_results = results
         self.general_result = general_result
-        validation_maes = [
-            result.splits["validation"].mae for result in results
-        ]
-        validation_r2 = [
-            result.splits["validation"].r2
-            for result in results
-            if result.splits["validation"].r2 is not None
-        ]
-        mae_mean = sum(validation_maes) / len(validation_maes)
-        mae_std = self._population_std(validation_maes, mae_mean)
-        r2_mean = (
-            sum(validation_r2) / len(validation_r2) if validation_r2 else None
-        )
-        r2_std = (
-            self._population_std(validation_r2, r2_mean)
-            if r2_mean is not None
-            else None
-        )
         test = general_result.test
-        r2_text = "N/A" if test.r2 is None else "{:.4f}".format(test.r2)
-        test_mae_by_target = " | ".join(
-            "{}: {:.4f}".format(target, mae)
-            for target, mae in test.mae_by_target.items()
-        )
-        fold_r2_text = (
-            "N/A"
-            if r2_mean is None
-            else "{:.4f} ± {:.4f}".format(r2_mean, r2_std)
-        )
+        target_columns = list(test.mae_by_target)
+        test_metrics = []
+        validation_metrics = []
+        for target in target_columns:
+            test_r2 = test.r2_by_target[target]
+            test_metrics.append(
+                "{}: MAE {:.4f} | R² {}".format(
+                    target,
+                    test.mae_by_target[target],
+                    "N/A" if test_r2 is None else "{:.4f}".format(test_r2),
+                )
+            )
+            validation_maes = [
+                result.splits["validation"].mae_by_target[target]
+                for result in results
+            ]
+            validation_r2 = [
+                result.splits["validation"].r2_by_target[target]
+                for result in results
+                if result.splits["validation"].r2_by_target[target] is not None
+            ]
+            mae_mean = sum(validation_maes) / len(validation_maes)
+            mae_std = self._population_std(validation_maes, mae_mean)
+            r2_text = "N/A"
+            if validation_r2:
+                r2_mean = sum(validation_r2) / len(validation_r2)
+                r2_std = self._population_std(validation_r2, r2_mean)
+                r2_text = "{:.4f} ± {:.4f}".format(r2_mean, r2_std)
+            validation_metrics.append(
+                "{}: MAE {:.4f} ± {:.4f} | R² {}".format(
+                    target, mae_mean, mae_std, r2_text
+                )
+            )
         self.summary_text.set(
-            "General model (all development data, test held out): "
-            "test MAE {:.4f} | test R² {}\n"
-            "Test MAE by target: {}\n"
-            "Fold validation: MAE mean ± std = {:.4f} ± {:.4f} | "
-            "R² mean ± std = {}".format(
-                test.mae,
-                r2_text,
-                test_mae_by_target,
-                mae_mean,
-                mae_std,
-                fold_r2_text,
+            "General model (all development data, test held out)\n"
+            "Test metrics by target:\n{}\n"
+            "Fold validation metrics (mean ± std) by target:\n{}".format(
+                "\n".join(test_metrics),
+                "\n".join(validation_metrics),
             )
         )
         self.fold_options = {

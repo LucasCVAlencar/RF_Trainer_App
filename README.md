@@ -100,9 +100,9 @@ In the **Global** view:
 - Median, Q1, Q3, IQR, whiskers, and the number of outliers are displayed.
 - A final general model is trained with all development rows (training and
   validation combined), leaving the fixed test set untouched.
-- The Global summary shows the general model's test MAE and R², plus the mean
-  and standard deviation of MAE and R² across the fold validation results.
-- It also lists the general test MAE separately for every target.
+- The Global summary shows test MAE and R² for every target, plus the mean and
+  standard deviation of MAE and R² for every target across fold validation
+  results.
 - The **Permutation importance** view shows horizontal bar charts for the
   validation data of each fold and for the general model on the fixed test
   data. Error bars show the standard deviation across permutations.

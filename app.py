@@ -173,15 +173,25 @@ class RandomForestApp:
                 elif message[0] == "complete":
                     self.configuration_tab.set_busy(False)
                     general_result = message[2]
-                    test_r2 = (
-                        "N/A"
-                        if general_result.test.r2 is None
-                        else "{:.4f}".format(general_result.test.r2)
+                    test_metrics = "; ".join(
+                        "{}: MAE {:.4f} | R² {}".format(
+                            target,
+                            mae,
+                            (
+                                "N/A"
+                                if general_result.test.r2_by_target[target]
+                                is None
+                                else "{:.4f}".format(
+                                    general_result.test.r2_by_target[target]
+                                )
+                            ),
+                        )
+                        for target, mae in general_result.test.mae_by_target.items()
                     )
                     self.configuration_tab.set_status(
-                        "Training complete. General test MAE {:.4f}, R² {}; "
+                        "Training complete. General test metrics: {}; "
                         "model saved to {}.".format(
-                            general_result.test.mae, test_r2, message[3]
+                            test_metrics, message[3]
                         )
                     )
                     self.results_tab.show_results(message[1], message[2])
