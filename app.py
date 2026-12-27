@@ -149,18 +149,12 @@ class RandomForestApp:
                 ),
                 model_output_path=model_output_path,
             )
-            best_fold = min(
-                results,
-                key=lambda result: result.splits["validation"].mae,
-            )
             self.worker_messages.put(
                 (
                     "complete",
                     results,
                     general_result,
                     str(model_output_path),
-                    best_fold.fold_number,
-                    best_fold.splits["validation"].mae,
                 )
             )
         except Exception as error:
@@ -178,10 +172,16 @@ class RandomForestApp:
                     )
                 elif message[0] == "complete":
                     self.configuration_tab.set_busy(False)
+                    general_result = message[2]
+                    test_r2 = (
+                        "N/A"
+                        if general_result.test.r2 is None
+                        else "{:.4f}".format(general_result.test.r2)
+                    )
                     self.configuration_tab.set_status(
-                        "Training complete. Best fold {} (validation MAE {:.4f}); "
+                        "Training complete. General test MAE {:.4f}, R² {}; "
                         "model saved to {}.".format(
-                            message[4], message[5], message[3]
+                            general_result.test.mae, test_r2, message[3]
                         )
                     )
                     self.results_tab.show_results(message[1], message[2])

@@ -139,11 +139,19 @@ class ServiceTests(unittest.TestCase):
                     set(validation.permutation_importance_mean),
                     {"feature", "category"},
                 )
+                self.assertEqual(
+                    set(validation.permutation_importance_mean_by_target),
+                    {"target", "target_secondary"},
+                )
             self.assertGreaterEqual(general_result.test.mae, 0)
             self.assertIsNotNone(general_result.test.r2)
             self.assertEqual(
                 set(general_result.test.permutation_importance_mean),
                 {"feature", "category"},
+            )
+            self.assertEqual(
+                set(general_result.test.permutation_importance_mean_by_target),
+                {"target", "target_secondary"},
             )
             saved_model = joblib.load(model_path)
             self.assertEqual(

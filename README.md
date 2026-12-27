@@ -9,8 +9,11 @@ prepares cross-validation folds, and provides graphical result analysis.
 On Windows, open:
 
 ```text
-dist\RandomForestTrainer.exe
+dist\RandomForestTrainer_X.Y.exe
 ```
+
+Use the highest-versioned `RandomForestTrainer_X.Y.exe` file available in
+`dist\`.
 
 The executable is standalone and does not require Python, installed
 dependencies, or `RF_icon.ico` beside it.
@@ -102,6 +105,9 @@ In the **Global** view:
 - The **Permutation importance** view shows horizontal bar charts for the
   validation data of each fold and for the general model on the fixed test
   data. Error bars show the standard deviation across permutations.
+- The permutation view includes a target selector. **All targets** shows the
+  multi-output R² average, while selecting one target shows that target's
+  individual feature importance without dilution from the other outputs.
 
 ## Generated files
 
@@ -148,6 +154,13 @@ increments the minor version automatically. An existing
 `RandomForestTrainer.exe` is treated as version `1.0`, so the next build is
 created as `dist\RandomForestTrainer_1.1.exe`. The following build creates
 `dist\RandomForestTrainer_1.2.exe`.
+
+The versioned executable includes the same Results features as the Python
+application, including the **Permutation importance** target selector:
+
+- **All targets** displays the multi-output R² average.
+- A specific target displays feature importance calculated only for that
+  target.
 
 ## License
 

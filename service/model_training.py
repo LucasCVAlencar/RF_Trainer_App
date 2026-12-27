@@ -30,6 +30,12 @@ class SplitResult:
     r2: Optional[float]
     permutation_importance_mean: Dict[str, float] = field(default_factory=dict)
     permutation_importance_std: Dict[str, float] = field(default_factory=dict)
+    permutation_importance_mean_by_target: Dict[str, Dict[str, float]] = field(
+        default_factory=dict
+    )
+    permutation_importance_std_by_target: Dict[str, Dict[str, float]] = field(
+        default_factory=dict
+    )
 
 
 @dataclass
@@ -130,6 +136,8 @@ def _evaluate_model(
     ]
     importance_mean = {}
     importance_std = {}
+    importance_mean_by_target = {}
+    importance_std_by_target = {}
     if calculate_importance:
         importance = permutation_importance(
             model,
@@ -142,6 +150,33 @@ def _evaluate_model(
         )
         importance_mean = dict(zip(input_columns, importance.importances_mean))
         importance_std = dict(zip(input_columns, importance.importances_std))
+        for target_index, target in enumerate(target_columns):
+            def target_r2_scorer(
+                estimator: Pipeline,
+                features: pd.DataFrame,
+                target_values: pd.Series,
+                index: int = target_index,
+            ) -> float:
+                predictions = np.asarray(estimator.predict(features))
+                if predictions.ndim > 1:
+                    predictions = predictions[:, index]
+                return float(r2_score(target_values, predictions))
+
+            target_importance = permutation_importance(
+                model,
+                data[input_columns],
+                data[target],
+                scoring=target_r2_scorer,
+                n_repeats=10,
+                random_state=42,
+                n_jobs=-1,
+            )
+            importance_mean_by_target[target] = dict(
+                zip(input_columns, target_importance.importances_mean)
+            )
+            importance_std_by_target[target] = dict(
+                zip(input_columns, target_importance.importances_std)
+            )
     return SplitResult(
         actual={
             column: actual_frame[column].astype(float).tolist()
@@ -157,6 +192,8 @@ def _evaluate_model(
         r2=float(np.mean(available_r2)) if available_r2 else None,
         permutation_importance_mean=importance_mean,
         permutation_importance_std=importance_std,
+        permutation_importance_mean_by_target=importance_mean_by_target,
+        permutation_importance_std_by_target=importance_std_by_target,
     )
 
 
@@ -339,6 +376,12 @@ def train_random_forest(
                 "permutation_importance": {
                     "mean": general_result.test.permutation_importance_mean,
                     "std": general_result.test.permutation_importance_std,
+                    "mean_by_target": (
+                        general_result.test.permutation_importance_mean_by_target
+                    ),
+                    "std_by_target": (
+                        general_result.test.permutation_importance_std_by_target
+                    ),
                 },
                 "sklearn_version": sklearn.__version__,
             },

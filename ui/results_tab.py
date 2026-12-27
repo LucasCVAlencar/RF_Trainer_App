@@ -13,7 +13,7 @@ from matplotlib.cbook import boxplot_stats
 from matplotlib.figure import Figure
 from matplotlib.ticker import FixedLocator, FuncFormatter, NullFormatter
 
-from service.model_training import FoldResult, GeneralResult
+from service.model_training import FoldResult, GeneralResult, SplitResult
 
 
 class ResultsTab(ttk.Frame):
@@ -26,6 +26,10 @@ class ResultsTab(ttk.Frame):
         self.fold_results: List[FoldResult] = []
         self.general_result: Optional[GeneralResult] = None
         self.importance_frame: Optional[ttk.Frame] = None
+        self.importance_target = StringVar(master=self, value="All targets")
+        self.importance_entries: List[tuple] = []
+        self.importance_title = ""
+        self.importance_chart_frame: Optional[ttk.Frame] = None
         self.result_frames: Dict[str, Dict[str, ttk.Frame]] = {}
         self._build()
 
@@ -175,26 +179,17 @@ class ResultsTab(ttk.Frame):
             )
 
     def _render_fold_importance(self, selected_fold: FoldResult) -> None:
-        if self.importance_frame is None:
-            return
-        for child in self.importance_frame.winfo_children():
-            child.destroy()
-        self._draw_importance_chart(
-            self.importance_frame,
+        self._render_importance(
             [
-                (
-                    "Fold {:02d}".format(selected_fold.fold_number),
-                    selected_fold.splits["validation"],
-                )
+                ("Fold {:02d}".format(selected_fold.fold_number),
+                 selected_fold.splits["validation"])
             ],
             "Validation permutation importance",
         )
 
     def _render_global_importance(self) -> None:
-        if self.importance_frame is None or self.general_result is None:
+        if self.general_result is None:
             return
-        for child in self.importance_frame.winfo_children():
-            child.destroy()
         entries = [
             (
                 "Fold {:02d}".format(result.fold_number),
@@ -203,10 +198,53 @@ class ResultsTab(ttk.Frame):
             for result in self.fold_results
         ]
         entries.append(("General test", self.general_result.test))
+        self._render_importance(entries, "Permutation importance: folds and general model")
+
+    def _render_importance(
+        self, entries: List[tuple], title: str
+    ) -> None:
+        if self.importance_frame is None:
+            return
+        for child in self.importance_frame.winfo_children():
+            child.destroy()
+        self.importance_entries = entries
+        self.importance_title = title
+        target_columns = list(entries[0][1].actual)
+        controls = ttk.Frame(self.importance_frame)
+        controls.pack(fill="x", padx=8, pady=(8, 0))
+        ttk.Label(controls, text="Target:", style="Section.TLabel").pack(
+            side="left", padx=(0, 8)
+        )
+        target_selector = ttk.Combobox(
+            controls,
+            textvariable=self.importance_target,
+            values=["All targets"] + target_columns,
+            state="readonly",
+            width=24,
+        )
+        target_selector.pack(side="left")
+        target_selector.bind(
+            "<<ComboboxSelected>>", self._on_importance_target_selected
+        )
+        if self.importance_target.get() not in ["All targets"] + target_columns:
+            self.importance_target.set("All targets")
+        self.importance_chart_frame = ttk.Frame(self.importance_frame)
+        self.importance_chart_frame.pack(fill="both", expand=True)
+        self._refresh_importance_chart()
+
+    def _on_importance_target_selected(self, _event: object) -> None:
+        self._refresh_importance_chart()
+
+    def _refresh_importance_chart(self) -> None:
+        if self.importance_chart_frame is None:
+            return
+        for child in self.importance_chart_frame.winfo_children():
+            child.destroy()
         self._draw_importance_chart(
-            self.importance_frame,
-            entries,
-            "Permutation importance: folds and general model",
+            self.importance_chart_frame,
+            self.importance_entries,
+            self.importance_title,
+            self.importance_target.get(),
         )
 
     def _draw_importance_chart(
@@ -214,11 +252,16 @@ class ResultsTab(ttk.Frame):
         parent: ttk.Frame,
         entries: List[tuple],
         title: str,
+        target: str,
     ) -> None:
         available_entries = [
             (label, split)
             for label, split in entries
-            if split.permutation_importance_mean
+            if (
+                split.permutation_importance_mean_by_target.get(target)
+                if target != "All targets"
+                else split.permutation_importance_mean
+            )
         ]
         if not available_entries:
             ttk.Label(
@@ -228,12 +271,24 @@ class ResultsTab(ttk.Frame):
             ).pack(anchor="w", padx=16, pady=16)
             return
 
-        feature_names = list(
-            available_entries[0][1].permutation_importance_mean
-        )
+        def importance_maps(
+            split: SplitResult,
+        ) -> tuple:
+            if target == "All targets":
+                return (
+                    split.permutation_importance_mean,
+                    split.permutation_importance_std,
+                )
+            return (
+                split.permutation_importance_mean_by_target[target],
+                split.permutation_importance_std_by_target[target],
+            )
+
+        first_mean, _ = importance_maps(available_entries[0][1])
+        feature_names = list(first_mean)
         values = [
             [
-                split.permutation_importance_mean.get(feature, 0.0)
+                importance_maps(split)[0].get(feature, 0.0)
                 for feature in feature_names
             ]
             for _, split in available_entries
@@ -260,7 +315,7 @@ class ResultsTab(ttk.Frame):
                 entry_values,
                 height=bar_height,
                 xerr=[
-                    split.permutation_importance_std.get(feature, 0.0)
+                    importance_maps(split)[1].get(feature, 0.0)
                     for feature in feature_names
                 ],
                 color=colors(entry_index),
@@ -269,7 +324,11 @@ class ResultsTab(ttk.Frame):
                 capsize=2,
             )
         axis.set_yticks(positions, feature_names)
-        axis.set_title(title)
+        axis.set_title(
+            "{} — {}".format(
+                title, target if target != "All targets" else "mean across targets"
+            )
+        )
         axis.set_xlabel("Mean decrease in R² after permutation")
         axis.axvline(0, color="#64748B", linewidth=0.8)
         axis.grid(True, axis="x", alpha=0.22, color="#94A3B8")
