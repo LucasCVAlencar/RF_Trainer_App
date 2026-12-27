@@ -13,7 +13,7 @@ from matplotlib.cbook import boxplot_stats
 from matplotlib.figure import Figure
 from matplotlib.ticker import FixedLocator, FuncFormatter, NullFormatter
 
-from service.model_training import FoldResult
+from service.model_training import FoldResult, GeneralResult
 
 
 class ResultsTab(ttk.Frame):
@@ -24,6 +24,8 @@ class ResultsTab(ttk.Frame):
         self.fold_selector = StringVar(master=self)
         self.fold_options: Dict[str, FoldResult] = {}
         self.fold_results: List[FoldResult] = []
+        self.general_result: Optional[GeneralResult] = None
+        self.importance_frame: Optional[ttk.Frame] = None
         self.result_frames: Dict[str, Dict[str, ttk.Frame]] = {}
         self._build()
 
@@ -44,6 +46,14 @@ class ResultsTab(ttk.Frame):
         )
         self.fold_dropdown.pack(side="left")
         self.fold_dropdown.bind("<<ComboboxSelected>>", self._on_fold_selected)
+        self.summary_text = StringVar(master=self)
+        ttk.Label(
+            self,
+            textvariable=self.summary_text,
+            style="Subtitle.TLabel",
+            justify="left",
+            wraplength=1000,
+        ).pack(anchor="w", padx=8, pady=(0, 10))
 
         self.results_notebook = ttk.Notebook(self)
         self.results_notebook.pack(fill="both", expand=True)
@@ -65,12 +75,52 @@ class ResultsTab(ttk.Frame):
                 "scatter": scatter_frame,
                 "mae": mae_frame,
             }
+        self.importance_frame = ttk.Frame(self.results_notebook)
+        self.results_notebook.add(
+            self.importance_frame, text="Permutation importance"
+        )
 
-    def show_results(self, results: List[FoldResult]) -> None:
+    def show_results(
+        self, results: List[FoldResult], general_result: GeneralResult
+    ) -> None:
         if not results:
             raise ValueError("No fold results are available to display.")
 
         self.fold_results = results
+        self.general_result = general_result
+        validation_maes = [
+            result.splits["validation"].mae for result in results
+        ]
+        validation_r2 = [
+            result.splits["validation"].r2
+            for result in results
+            if result.splits["validation"].r2 is not None
+        ]
+        mae_mean = sum(validation_maes) / len(validation_maes)
+        mae_std = self._population_std(validation_maes, mae_mean)
+        r2_mean = (
+            sum(validation_r2) / len(validation_r2) if validation_r2 else None
+        )
+        r2_std = (
+            self._population_std(validation_r2, r2_mean)
+            if r2_mean is not None
+            else None
+        )
+        test = general_result.test
+        r2_text = "N/A" if test.r2 is None else "{:.4f}".format(test.r2)
+        fold_r2_text = (
+            "N/A"
+            if r2_mean is None
+            else "{:.4f} ± {:.4f}".format(r2_mean, r2_std)
+        )
+        self.summary_text.set(
+            "General model (all development data, test held out): "
+            "test MAE {:.4f} | test R² {}\n"
+            "Fold validation: MAE mean ± std = {:.4f} ± {:.4f} | "
+            "R² mean ± std = {}".format(
+                test.mae, r2_text, mae_mean, mae_std, fold_r2_text
+            )
+        )
         self.fold_options = {
             "Fold {:02d}".format(result.fold_number): result for result in results
         }
@@ -79,12 +129,19 @@ class ResultsTab(ttk.Frame):
         self.fold_selector.set(self.GLOBAL_LABEL)
         self._render_selected_fold()
 
+    @staticmethod
+    def _population_std(values: List[float], mean: float) -> float:
+        return math.sqrt(
+            sum((value - mean) ** 2 for value in values) / len(values)
+        )
+
     def _on_fold_selected(self, _event: object) -> None:
         self._render_selected_fold()
 
     def _render_selected_fold(self) -> None:
         if self.fold_selector.get() == self.GLOBAL_LABEL:
             self._render_global_results()
+            self._render_global_importance()
             return
 
         selected_fold = self.fold_options.get(self.fold_selector.get())
@@ -103,6 +160,7 @@ class ResultsTab(ttk.Frame):
             self._draw_mae_results(
                 mae_frame, self.fold_results, selected_fold, split_name
             )
+        self._render_fold_importance(selected_fold)
 
     def _render_global_results(self) -> None:
         for split_name, chart_frames in self.result_frames.items():
@@ -115,6 +173,110 @@ class ResultsTab(ttk.Frame):
             self._draw_mae_results(
                 mae_frame, self.fold_results, None, split_name
             )
+
+    def _render_fold_importance(self, selected_fold: FoldResult) -> None:
+        if self.importance_frame is None:
+            return
+        for child in self.importance_frame.winfo_children():
+            child.destroy()
+        self._draw_importance_chart(
+            self.importance_frame,
+            [
+                (
+                    "Fold {:02d}".format(selected_fold.fold_number),
+                    selected_fold.splits["validation"],
+                )
+            ],
+            "Validation permutation importance",
+        )
+
+    def _render_global_importance(self) -> None:
+        if self.importance_frame is None or self.general_result is None:
+            return
+        for child in self.importance_frame.winfo_children():
+            child.destroy()
+        entries = [
+            (
+                "Fold {:02d}".format(result.fold_number),
+                result.splits["validation"],
+            )
+            for result in self.fold_results
+        ]
+        entries.append(("General test", self.general_result.test))
+        self._draw_importance_chart(
+            self.importance_frame,
+            entries,
+            "Permutation importance: folds and general model",
+        )
+
+    def _draw_importance_chart(
+        self,
+        parent: ttk.Frame,
+        entries: List[tuple],
+        title: str,
+    ) -> None:
+        available_entries = [
+            (label, split)
+            for label, split in entries
+            if split.permutation_importance_mean
+        ]
+        if not available_entries:
+            ttk.Label(
+                parent,
+                text="Permutation importance is not available.",
+                style="Subtitle.TLabel",
+            ).pack(anchor="w", padx=16, pady=16)
+            return
+
+        feature_names = list(
+            available_entries[0][1].permutation_importance_mean
+        )
+        values = [
+            [
+                split.permutation_importance_mean.get(feature, 0.0)
+                for feature in feature_names
+            ]
+            for _, split in available_entries
+        ]
+        figure = Figure(
+            figsize=(10, max(5, 0.45 * len(feature_names) + 2.8)),
+            constrained_layout=True,
+            facecolor="#FFFFFF",
+        )
+        axis = figure.add_subplot(1, 1, 1)
+        positions = list(range(len(feature_names)))
+        bar_height = 0.8 / len(available_entries)
+        colors = matplotlib.colormaps["tab10"].resampled(
+            len(available_entries)
+        )
+        for entry_index, ((label, split), entry_values) in enumerate(
+            zip(available_entries, values)
+        ):
+            offset = (
+                entry_index - (len(available_entries) - 1) / 2
+            ) * bar_height
+            axis.barh(
+                [position + offset for position in positions],
+                entry_values,
+                height=bar_height,
+                xerr=[
+                    split.permutation_importance_std.get(feature, 0.0)
+                    for feature in feature_names
+                ],
+                color=colors(entry_index),
+                alpha=0.75,
+                label=label,
+                capsize=2,
+            )
+        axis.set_yticks(positions, feature_names)
+        axis.set_title(title)
+        axis.set_xlabel("Mean decrease in R² after permutation")
+        axis.axvline(0, color="#64748B", linewidth=0.8)
+        axis.grid(True, axis="x", alpha=0.22, color="#94A3B8")
+        axis.spines["top"].set_visible(False)
+        axis.spines["right"].set_visible(False)
+        axis.legend(frameon=False, fontsize=8)
+        self._embed_figure(parent, figure)
 
     def _draw_global_scatter_results(
         self, parent: ttk.Frame, split_name: str

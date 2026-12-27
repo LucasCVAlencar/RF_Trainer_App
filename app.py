@@ -132,7 +132,7 @@ class RandomForestApp:
                 random_state=settings.random_state,
             )
             model_output_path = output_directory / "final_model.joblib"
-            results = dojo.train_model(
+            results, general_result = dojo.train_model(
                 fold_directories=fold_directories,
                 input_columns=input_columns,
                 target_columns=target_columns,
@@ -157,6 +157,7 @@ class RandomForestApp:
                 (
                     "complete",
                     results,
+                    general_result,
                     str(model_output_path),
                     best_fold.fold_number,
                     best_fold.splits["validation"].mae,
@@ -180,10 +181,10 @@ class RandomForestApp:
                     self.configuration_tab.set_status(
                         "Training complete. Best fold {} (validation MAE {:.4f}); "
                         "model saved to {}.".format(
-                            message[3], message[4], message[2]
+                            message[4], message[5], message[3]
                         )
                     )
-                    self.results_tab.show_results(message[1])
+                    self.results_tab.show_results(message[1], message[2])
                     self.notebook.tab(self.results_tab, state="normal")
                     self.notebook.select(self.results_tab)
                     return

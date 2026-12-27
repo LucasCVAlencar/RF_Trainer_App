@@ -4,6 +4,7 @@ from pathlib import Path
 
 import joblib
 import pandas as pd
+import sklearn
 
 from dojo import clean_dataset, prepare_folds, train_model
 
@@ -98,11 +99,17 @@ class ServiceTests(unittest.TestCase):
 
             progress = []
             model_path = root / "final_model.joblib"
-            results = train_model(
+            results, general_result = train_model(
                 fold_directories=fold_directories,
                 input_columns=["feature", "category"],
                 target_columns=["target", "target_secondary"],
                 n_estimators=5,
+                min_samples_leaf=1,
+                min_samples_split=2,
+                max_depth=None,
+                max_features=1.0,
+                criterion="squared_error",
+                bootstrap=True,
                 random_state=1,
                 progress_callback=lambda done, total: progress.append((done, total)),
                 model_output_path=model_path,
@@ -127,19 +134,38 @@ class ServiceTests(unittest.TestCase):
                     sum(validation.mae_by_target.values()) / 2,
                 )
                 self.assertTrue(all(value is not None for value in validation.r2_by_target.values()))
-            saved_model = joblib.load(model_path)
-            best_fold = min(
-                results,
-                key=lambda result: result.splits["validation"].mae,
-            )
-            self.assertEqual(saved_model["best_fold"], best_fold.fold_number)
+                self.assertIsNotNone(validation.r2)
+                self.assertEqual(
+                    set(validation.permutation_importance_mean),
+                    {"feature", "category"},
+                )
+            self.assertGreaterEqual(general_result.test.mae, 0)
+            self.assertIsNotNone(general_result.test.r2)
             self.assertEqual(
-                saved_model["validation_mae"],
-                best_fold.splits["validation"].mae,
+                set(general_result.test.permutation_importance_mean),
+                {"feature", "category"},
+            )
+            saved_model = joblib.load(model_path)
+            self.assertEqual(
+                saved_model["model"].named_steps["regressor"].n_estimators, 5
             )
             self.assertEqual(saved_model["input_columns"], ["feature", "category"])
             self.assertEqual(
                 saved_model["target_columns"], ["target", "target_secondary"]
+            )
+            self.assertEqual(saved_model["hyperparameters"]["random_state"], 1)
+            self.assertEqual(
+                len(saved_model["metrics"]["cross_validation"]),
+                len(results),
+            )
+            self.assertEqual(
+                saved_model["metrics"]["test"]["mae"],
+                general_result.test.mae,
+            )
+            self.assertEqual(saved_model["sklearn_version"], sklearn.__version__)
+            self.assertEqual(
+                set(saved_model["permutation_importance"]["mean"]),
+                {"feature", "category"},
             )
 
 

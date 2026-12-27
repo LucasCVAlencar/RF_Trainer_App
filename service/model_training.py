@@ -1,15 +1,17 @@
 """Train and evaluate Random Forest regression models across saved folds."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Union
+from typing import Callable, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 import pandas as pd
 import joblib
+import sklearn
 from pandas.api.types import is_numeric_dtype
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import RandomForestRegressor
+from sklearn.inspection import permutation_importance
 from sklearn.metrics import mean_absolute_error, r2_score
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
@@ -25,12 +27,145 @@ class SplitResult:
     mae: float
     mae_by_target: Dict[str, float]
     r2_by_target: Dict[str, Optional[float]]
+    r2: Optional[float]
+    permutation_importance_mean: Dict[str, float] = field(default_factory=dict)
+    permutation_importance_std: Dict[str, float] = field(default_factory=dict)
 
 
 @dataclass
 class FoldResult:
     fold_number: int
     splits: Dict[str, SplitResult]
+
+
+@dataclass
+class GeneralResult:
+    test: SplitResult
+
+
+def _build_model(
+    input_columns: List[str],
+    train_data: pd.DataFrame,
+    n_estimators: int,
+    min_samples_leaf: int,
+    min_samples_split: int,
+    max_depth: Optional[int],
+    max_features: Union[str, float],
+    criterion: str,
+    bootstrap: bool,
+    random_state: int,
+) -> Pipeline:
+    numeric_inputs = [
+        column
+        for column in input_columns
+        if is_numeric_dtype(train_data[column])
+    ]
+    categorical_inputs = [
+        column for column in input_columns if column not in numeric_inputs
+    ]
+    transformers = []
+    if categorical_inputs:
+        transformers.append(
+            (
+                "categorical",
+                OneHotEncoder(handle_unknown="ignore"),
+                categorical_inputs,
+            )
+        )
+    preprocessor = (
+        ColumnTransformer(
+            transformers,
+            remainder="passthrough",
+            verbose_feature_names_out=False,
+        )
+        if transformers
+        else "passthrough"
+    )
+    return Pipeline(
+        [
+            ("preprocessor", preprocessor),
+            (
+                "regressor",
+                RandomForestRegressor(
+                    n_estimators=n_estimators,
+                    min_samples_leaf=min_samples_leaf,
+                    min_samples_split=min_samples_split,
+                    max_depth=max_depth,
+                    max_features=max_features,
+                    criterion=criterion,
+                    bootstrap=bootstrap,
+                    random_state=random_state,
+                    n_jobs=-1,
+                ),
+            ),
+        ]
+    )
+
+
+def _evaluate_model(
+    model: Pipeline,
+    data: pd.DataFrame,
+    input_columns: List[str],
+    target_columns: List[str],
+    calculate_importance: bool = False,
+) -> SplitResult:
+    actual_frame = data[target_columns]
+    predictions = np.asarray(model.predict(data[input_columns]))
+    predictions = predictions.reshape(len(data), len(target_columns))
+    mae_by_target = {}
+    r2_by_target = {}
+    for index, column in enumerate(target_columns):
+        actual_values = actual_frame[column].to_numpy(dtype=float)
+        predicted_values = predictions[:, index]
+        mae_by_target[column] = float(
+            mean_absolute_error(actual_values, predicted_values)
+        )
+        r2_by_target[column] = (
+            float(r2_score(actual_values, predicted_values))
+            if len(actual_values) >= 2
+            else None
+        )
+    available_r2 = [
+        value for value in r2_by_target.values() if value is not None
+    ]
+    importance_mean = {}
+    importance_std = {}
+    if calculate_importance:
+        importance = permutation_importance(
+            model,
+            data[input_columns],
+            _target_values(data, target_columns),
+            scoring="r2",
+            n_repeats=10,
+            random_state=42,
+            n_jobs=-1,
+        )
+        importance_mean = dict(zip(input_columns, importance.importances_mean))
+        importance_std = dict(zip(input_columns, importance.importances_std))
+    return SplitResult(
+        actual={
+            column: actual_frame[column].astype(float).tolist()
+            for column in target_columns
+        },
+        predicted={
+            column: predictions[:, index].astype(float).tolist()
+            for index, column in enumerate(target_columns)
+        },
+        mae_by_target=mae_by_target,
+        r2_by_target=r2_by_target,
+        mae=float(np.mean(list(mae_by_target.values()))),
+        r2=float(np.mean(available_r2)) if available_r2 else None,
+        permutation_importance_mean=importance_mean,
+        permutation_importance_std=importance_std,
+    )
+
+
+def _target_values(
+    data: pd.DataFrame, target_columns: List[str]
+) -> Union[pd.DataFrame, pd.Series]:
+    if len(target_columns) == 1:
+        return data[target_columns[0]]
+    return data[target_columns]
 
 
 def train_random_forest(
@@ -47,8 +182,8 @@ def train_random_forest(
     random_state: int = 42,
     progress_callback: Optional[Callable[[int, int], None]] = None,
     model_output_path: Optional[PathInput] = None,
-) -> List[FoldResult]:
-    """Fit one multi-output regressor per fold and return split predictions."""
+) -> Tuple[List[FoldResult], GeneralResult]:
+    """Fit folds, then fit a final model on all development rows."""
     if not fold_directories:
         raise ValueError("At least one fold directory is required.")
     if not input_columns:
@@ -74,9 +209,6 @@ def train_random_forest(
 
     results = []
     total_folds = len(fold_directories)
-    best_model = None
-    best_fold_number = 0
-    best_validation_mae = float("inf")
 
     for fold_number, fold_directory in enumerate(fold_directories, start=1):
         fold_path = Path(fold_directory)
@@ -104,109 +236,88 @@ def train_random_forest(
                 + ", ".join(non_numeric_targets)
             )
 
-        numeric_inputs = [
-            column
-            for column in input_columns
-            if is_numeric_dtype(train_data[column])
-        ]
-        categorical_inputs = [
-            column for column in input_columns if column not in numeric_inputs
-        ]
-        transformers = []
-        if categorical_inputs:
-            transformers.append(
-                (
-                    "categorical",
-                    OneHotEncoder(handle_unknown="ignore"),
-                    categorical_inputs,
-                )
-            )
-        preprocessor = (
-            ColumnTransformer(
-                transformers,
-                remainder="passthrough",
-                verbose_feature_names_out=False,
-            )
-            if transformers
-            else "passthrough"
-        )
-        model = Pipeline(
-            [
-                ("preprocessor", preprocessor),
-                (
-                    "regressor",
-                    RandomForestRegressor(
-                        n_estimators=n_estimators,
-                        min_samples_leaf=min_samples_leaf,
-                        min_samples_split=min_samples_split,
-                        max_depth=max_depth,
-                        max_features=max_features,
-                        criterion=criterion,
-                        bootstrap=bootstrap,
-                        random_state=random_state,
-                        n_jobs=-1,
-                    ),
-                ),
-            ]
+        model = _build_model(
+            input_columns=input_columns,
+            train_data=train_data,
+            n_estimators=n_estimators,
+            min_samples_leaf=min_samples_leaf,
+            min_samples_split=min_samples_split,
+            max_depth=max_depth,
+            max_features=max_features,
+            criterion=criterion,
+            bootstrap=bootstrap,
+            random_state=random_state,
         )
         model.fit(
             train_data[input_columns],
-            train_data[target_columns],
+            _target_values(train_data, target_columns),
         )
 
         split_results = {}
         for split_name, split_data in partitions.items():
-            actual_frame = split_data[target_columns]
-            predictions = np.asarray(model.predict(split_data[input_columns]))
-            predictions = predictions.reshape(len(split_data), len(target_columns))
-            mae_by_target = {}
-            r2_by_target = {}
-            for index, column in enumerate(target_columns):
-                actual_values = actual_frame[column].to_numpy(dtype=float)
-                predicted_values = predictions[:, index]
-                mae_by_target[column] = float(
-                    mean_absolute_error(actual_values, predicted_values)
-                )
-                r2_by_target[column] = (
-                    float(r2_score(actual_values, predicted_values))
-                    if len(actual_values) >= 2
-                    else None
-                )
-            split_results[split_name] = SplitResult(
-                actual={
-                    column: actual_frame[column].astype(float).tolist()
-                    for column in target_columns
-                },
-                predicted={
-                    column: predictions[:, index].astype(float).tolist()
-                    for index, column in enumerate(target_columns)
-                },
-                mae_by_target=mae_by_target,
-                r2_by_target=r2_by_target,
-                mae=float(
-                    np.mean(list(mae_by_target.values()))
-                ),
+            split_results[split_name] = _evaluate_model(
+                model,
+                split_data,
+                input_columns,
+                target_columns,
+                calculate_importance=split_name == "validation",
             )
 
         results.append(FoldResult(fold_number=fold_number, splits=split_results))
-        validation_mae = split_results["validation"].mae
-        if validation_mae < best_validation_mae:
-            best_model = model
-            best_fold_number = fold_number
-            best_validation_mae = validation_mae
         if progress_callback is not None:
             progress_callback(fold_number, total_folds)
 
+    development_data = pd.concat(
+        [
+            pd.read_csv(Path(fold_directories[0]) / "train.csv"),
+            pd.read_csv(Path(fold_directories[0]) / "validation.csv"),
+        ],
+        ignore_index=True,
+    )
+    final_model = _build_model(
+        input_columns=input_columns,
+        train_data=development_data,
+        n_estimators=n_estimators,
+        min_samples_leaf=min_samples_leaf,
+        min_samples_split=min_samples_split,
+        max_depth=max_depth,
+        max_features=max_features,
+        criterion=criterion,
+        bootstrap=bootstrap,
+        random_state=random_state,
+    )
+    final_model.fit(
+        development_data[input_columns],
+        _target_values(development_data, target_columns),
+    )
+    general_result = GeneralResult(
+        test=_evaluate_model(
+            final_model,
+            pd.read_csv(Path(fold_directories[0]) / "test.csv"),
+            input_columns,
+            target_columns,
+            calculate_importance=True,
+        )
+    )
+
     if output_path is not None:
         output_path.parent.mkdir(parents=True, exist_ok=True)
+        cross_validation_metrics = [
+            {
+                "fold": result.fold_number,
+                "mae": result.splits["validation"].mae,
+                "r2": result.splits["validation"].r2,
+                "mae_by_target": result.splits["validation"].mae_by_target,
+                "r2_by_target": result.splits["validation"].r2_by_target,
+            }
+            for result in results
+        ]
         joblib.dump(
             {
-                "model": best_model,
+                "model": final_model,
                 "input_columns": input_columns,
                 "target_columns": target_columns,
-                "best_fold": best_fold_number,
-                "validation_mae": best_validation_mae,
-                "parameters": {
+                "hyperparameters": {
                     "n_estimators": n_estimators,
                     "min_samples_leaf": min_samples_leaf,
                     "min_samples_split": min_samples_split,
@@ -216,8 +327,22 @@ def train_random_forest(
                     "bootstrap": bootstrap,
                     "random_state": random_state,
                 },
+                "metrics": {
+                    "cross_validation": cross_validation_metrics,
+                    "test": {
+                        "mae": general_result.test.mae,
+                        "r2": general_result.test.r2,
+                        "mae_by_target": general_result.test.mae_by_target,
+                        "r2_by_target": general_result.test.r2_by_target,
+                    },
+                },
+                "permutation_importance": {
+                    "mean": general_result.test.permutation_importance_mean,
+                    "std": general_result.test.permutation_importance_std,
+                },
+                "sklearn_version": sklearn.__version__,
             },
             output_path,
         )
 
-    return results
+    return results, general_result

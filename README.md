@@ -95,6 +95,13 @@ In the **Global** view:
 - Each boxplot represents the absolute prediction-error distribution for that fold.
 - The diamond represents the fold's mean absolute error (MAE).
 - Median, Q1, Q3, IQR, whiskers, and the number of outliers are displayed.
+- A final general model is trained with all development rows (training and
+  validation combined), leaving the fixed test set untouched.
+- The Global summary shows the general model's test MAE and R², plus the mean
+  and standard deviation of MAE and R² across the fold validation results.
+- The **Permutation importance** view shows horizontal bar charts for the
+  validation data of each fold and for the general model on the fixed test
+  data. Error bars show the standard deviation across permutations.
 
 ## Generated files
 
@@ -114,7 +121,11 @@ folds\
 
 - `cleaned_dataset.pkl`: cleaned dataset.
 - `folds\`: partitions used for training and validation.
-- `final_model.joblib`: best trained model and its metadata.
+- `final_model.joblib`: final model trained on all development rows and its
+  metadata. It stores the selected input and target columns, hyperparameters,
+  cross-validation metrics, general test metrics, and the scikit-learn version
+  used to train the model, including the general model's permutation
+  importance values.
 
 ## Tests
 
@@ -129,18 +140,14 @@ python -m unittest discover -s tests -v
 With the dependencies installed, use PyInstaller:
 
 ```powershell
-python -m PyInstaller --noconfirm --clean --onefile --windowed `
-  --name RandomForestTrainer `
-  --icon RF_icon.ico `
-  --add-data "RF_icon.ico;." `
-  --exclude-module torch `
-  --exclude-module torchvision `
-  --exclude-module torchaudio `
-  --exclude-module pygame `
-  gui.py
+python build_exe.py
 ```
 
-The executable will be created at `dist\RandomForestTrainer.exe`.
+The build script checks the existing executable versions in `dist\` and
+increments the minor version automatically. An existing
+`RandomForestTrainer.exe` is treated as version `1.0`, so the next build is
+created as `dist\RandomForestTrainer_1.1.exe`. The following build creates
+`dist\RandomForestTrainer_1.2.exe`.
 
 ## License
 

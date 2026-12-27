@@ -1,12 +1,12 @@
 """Internal API facade for the GUI; the GUI should not call services directly."""
 
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Union
+from typing import Callable, Dict, List, Optional, Tuple, Union
 
 import pandas as pd
 
 from service.data_cleaning import clean_csv, load_cleaned_csv
-from service.model_training import FoldResult, train_random_forest
+from service.model_training import FoldResult, GeneralResult, train_random_forest
 from service.preprocessing import create_cv_folds
 
 
@@ -54,7 +54,7 @@ def train_model(
     random_state: int,
     progress_callback: Optional[Callable[[int, int], None]] = None,
     model_output_path: Optional[PathInput] = None,
-) -> List[FoldResult]:
+) -> Tuple[List[FoldResult], GeneralResult]:
     """Train and evaluate a Random Forest through the model service."""
     return train_random_forest(
         fold_directories=fold_directories,
