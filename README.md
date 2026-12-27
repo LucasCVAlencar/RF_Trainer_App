@@ -102,6 +102,7 @@ In the **Global** view:
   validation combined), leaving the fixed test set untouched.
 - The Global summary shows the general model's test MAE and R², plus the mean
   and standard deviation of MAE and R² across the fold validation results.
+- It also lists the general test MAE separately for every target.
 - The **Permutation importance** view shows horizontal bar charts for the
   validation data of each fold and for the general model on the fixed test
   data. Error bars show the standard deviation across permutations.

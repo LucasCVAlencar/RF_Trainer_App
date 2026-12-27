@@ -101,7 +101,7 @@ def _build_model(
                     criterion=criterion,
                     bootstrap=bootstrap,
                     random_state=random_state,
-                    n_jobs=-1,
+                    n_jobs=1,
                 ),
             ),
         ]
@@ -146,7 +146,7 @@ def _evaluate_model(
             scoring="r2",
             n_repeats=10,
             random_state=42,
-            n_jobs=-1,
+            n_jobs=1,
         )
         importance_mean = dict(zip(input_columns, importance.importances_mean))
         importance_std = dict(zip(input_columns, importance.importances_std))
@@ -169,7 +169,7 @@ def _evaluate_model(
                 scoring=target_r2_scorer,
                 n_repeats=10,
                 random_state=42,
-                n_jobs=-1,
+                n_jobs=1,
             )
             importance_mean_by_target[target] = dict(
                 zip(input_columns, target_importance.importances_mean)

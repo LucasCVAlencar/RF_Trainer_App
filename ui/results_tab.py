@@ -112,6 +112,10 @@ class ResultsTab(ttk.Frame):
         )
         test = general_result.test
         r2_text = "N/A" if test.r2 is None else "{:.4f}".format(test.r2)
+        test_mae_by_target = " | ".join(
+            "{}: {:.4f}".format(target, mae)
+            for target, mae in test.mae_by_target.items()
+        )
         fold_r2_text = (
             "N/A"
             if r2_mean is None
@@ -120,9 +124,15 @@ class ResultsTab(ttk.Frame):
         self.summary_text.set(
             "General model (all development data, test held out): "
             "test MAE {:.4f} | test R² {}\n"
+            "Test MAE by target: {}\n"
             "Fold validation: MAE mean ± std = {:.4f} ± {:.4f} | "
             "R² mean ± std = {}".format(
-                test.mae, r2_text, mae_mean, mae_std, fold_r2_text
+                test.mae,
+                r2_text,
+                test_mae_by_target,
+                mae_mean,
+                mae_std,
+                fold_r2_text,
             )
         )
         self.fold_options = {
